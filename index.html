@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://*.trycloudflare.com; base-uri 'none'; form-action 'none'">
+  <title>试用入口</title>
+  <style>
+    html { color-scheme: light dark; font-family: Inter, system-ui, sans-serif; }
+    body { min-height: 100vh; min-height: 100svh; display: grid; place-items: center; margin: 0; }
+    main { width: min(28rem, 85%); }
+    h1 { font-size: 1.5rem; margin: 0 0 .6rem; }
+    p { margin: 0; line-height: 1.7; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>试用入口</h1>
+    <p role="status" id="status" aria-live="polite">正在连接服务…</p>
+    <noscript>请启用 JavaScript 后重新打开邀请链接。</noscript>
+  </main>
+  <script>
+    const statusLine = document.getElementById("status");
+    const allowedOrigin = /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.trycloudflare\.com$/;
+    const encode = new TextEncoder();
+    const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
+
+    async function readJSON(url) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6000);
+      try {
+        const response = await fetch(url, {
+          cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer",
+          redirect: "error", signal: controller.signal
+        });
+        if (!response.ok) throw new Error();
+        return await response.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    async function verifyTarget(key) {
+      const route = await readJSON("./route.json?t=" + Date.now());
+      if (route?.version !== 1 || typeof route.origin !== "string" ||
+          !allowedOrigin.test(route.origin) || new URL(route.origin).origin !== route.origin) return null;
+
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      const challenge = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+      const result = await readJSON(route.origin + "/api/share-route-health?challenge=" + challenge);
+      if (typeof result?.proof !== "string" || !/^[a-f0-9]{64}$/.test(result.proof)) return null;
+      const signature = Uint8Array.from(result.proof.match(/../g), pair => parseInt(pair, 16));
+      const message = encode.encode("yideng-share-route-v1:" + challenge);
+      return await crypto.subtle.verify("HMAC", key, signature, message) ? route.origin : null;
+    }
+
+    async function connect(key) {
+      let target;
+      try { target = await verifyTarget(key); } catch { /* A later check may succeed. */ }
+      if (target) {
+        statusLine.textContent = "正在打开试用页面…";
+        location.replace(target + "/?invite=" + encodeURIComponent(invite));
+        return;
+      }
+      statusLine.textContent = "暂时无法连接已验证的服务。此页将在 30 秒后重试。";
+      setTimeout(() => connect(key), 30000);
+    }
+
+    async function start() {
+      if (!invite) {
+        statusLine.textContent = "请使用邀请人提供的完整链接打开。";
+        return;
+      }
+      try {
+        const key = await crypto.subtle.importKey("raw", encode.encode(invite),
+          { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+        await connect(key);
+      } catch {
+        statusLine.textContent = "当前浏览器无法验证服务，请用新版浏览器打开完整邀请链接。";
+      }
+    }
+    start();
+  </script>
+</body>
+</html>
