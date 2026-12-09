@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex,nofollow">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://*.trycloudflare.com; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://*.trycloudflare.com https://yideng-visitor.yideng-mac-preview.workers.dev; base-uri 'none'; form-action 'none'">
   <title>试用入口</title>
   <style>
     html { color-scheme: light dark; font-family: Inter, system-ui, sans-serif; }
@@ -23,7 +23,8 @@
   </main>
   <script>
     const statusLine = document.getElementById("status");
-    const allowedOrigin = /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.trycloudflare\.com$/;
+    const workerOrigin = "https://yideng-visitor.yideng-mac-preview.workers.dev";
+    const quickOrigin = /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.trycloudflare\.com$/;
     const encode = new TextEncoder();
     const invite = new URLSearchParams(location.hash.slice(1)).get("invite");
 
@@ -45,7 +46,8 @@
     async function verifyTarget(key) {
       const route = await readJSON("./route.json?t=" + Date.now());
       if (route?.version !== 1 || typeof route.origin !== "string" ||
-          !allowedOrigin.test(route.origin) || new URL(route.origin).origin !== route.origin) return null;
+          (route.origin !== workerOrigin && !quickOrigin.test(route.origin)) ||
+          new URL(route.origin).origin !== route.origin) return null;
 
       const bytes = crypto.getRandomValues(new Uint8Array(16));
       const challenge = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
